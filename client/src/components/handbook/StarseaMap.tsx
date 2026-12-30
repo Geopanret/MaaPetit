@@ -1,9 +1,12 @@
-import { useId } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { Compass } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import type { Islet, StarMap } from '@/utils/handbookStarsea';
 import { getStarseaPinSrc, STARSEA_OPTION_B_REGIONS } from './starseaMapAssets';
 
 interface Props {
+  rail?: ReactNode;
   map: StarMap;
   regionId?: string;
   name: string;
@@ -46,9 +49,12 @@ export function StarseaMap({
   visited,
   highlighted,
   getName,
+  rail,
   onSelect,
 }: Props) {
   const gradient = useId();
+  const { t } = useTranslation();
+  const [showRail, setShowRail] = useState(false);
   const optionB = regionId ? STARSEA_OPTION_B_REGIONS[regionId] : undefined;
 
   // Option B: Locally bundled Gameta-gg WebP base map + 9 official WebP pins inside one aspect-locked stage box
@@ -60,9 +66,19 @@ export function StarseaMap({
         aria-label={name}
         className="mp-starsea-stage relative flex flex-1 min-h-[260px] md:min-h-[380px] w-full items-center justify-center overflow-hidden rounded-lg border p-2 md:p-4 select-none [container-type:size]"
       >
+        {rail && (
+          <div className={clsx('mp-starsea-rail', showRail && 'is-expanded')}>
+            <button type="button" aria-label={t('handbook.plan.title')} data-mp-tooltip={t('handbook.plan.title')}
+              aria-expanded={showRail} onClick={() => setShowRail(!showRail)}>
+              <Compass size={21} strokeWidth={1.75} />
+              {!showRail && <span>{t('handbook.plan.title')}</span>}
+            </button>
+            {showRail && <div>{rail}</div>}
+          </div>
+        )}
         {/* Single aspect-locked box shared by WebP base image + % pins so drawer open/close never shifts alignment */}
         <div
-          className="relative max-w-full"
+          className="relative max-w-full shrink-0"
           style={{
             width: `min(100cqw, calc(min(100cqh, 560px) * ${ratioW} / ${ratioH}))`,
             aspectRatio: `${ratioW} / ${ratioH}`,
