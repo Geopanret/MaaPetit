@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { islandProgress, shortRegion, tierSeries } from '@/features/starsea/tierReferences';
-import { isletResults } from '@/features/starsea/isletResults';
-import { flowersByFamily, matchesPlan, planCreatures, rankIslets, type PlanTarget } from '@/features/starsea/planner';
-import { getIsletCreatureIds, isletById, islets } from '@/utils/handbookStarsea';
-import { creatureById } from '@/utils/handbookCreatures';
+import { shortRegion, tierSeries } from '@/catalog/isletResources';
+import { flowersByFamily, planCreatures } from '@/catalog/isletTargets';
+import { islandProgress, isletResults, matchesPlan, rankIslets, type PlanTarget } from '@/records/isletFilters';
+import { getIsletCreatureIds, isletById, islets } from '@/catalog/handbookStarsea';
+import { creatureById } from '@/catalog/handbookCreatures';
 
 const islands = islets.filter((item) => item.region);
 function matching(targets: PlanTarget[], caught: string[] = [], opened: string[] = []) {

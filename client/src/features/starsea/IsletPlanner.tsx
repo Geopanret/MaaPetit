@@ -2,35 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronUp, Gift, Search, X } from 'lucide-react';
 import clsx from 'clsx';
-import { HandbookItemIcon } from '@/components/handbook/HandbookItemIcon';
-import { sections, suggestions, type Choice, type Section } from './anchorCatalog';
-import type { Plan, PlanTarget } from './planner';
-
-const preferenceKey = 'maapetit-starsea-rows-v1';
-function readExpanded() {
-  if (typeof window === 'undefined') return new Set<Section>();
-  try {
-    const data = JSON.parse(localStorage.getItem(preferenceKey) ?? 'null');
-    if (data?.schema_version === 1 && Array.isArray(data.expanded)) {
-      return new Set(sections.filter((key) => data.expanded.includes(key)));
-    }
-  } catch (error) {
-    console.warn('Cannot load starsea picker preferences', error);
-  }
-  return new Set<Section>();
-}
+import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { type Choice, type Section, sections } from '@/catalog/anchorCatalog';
+import { suggestions, type Plan, type PlanTarget } from '@/records/isletFilters';
+import { toggleAnchorSection, useAnchorSections } from '@/records/isletFilters/store';
+import type { Marked } from '@/records/marks';
 
 interface Props {
   catalog: Choice[];
   plan: Plan;
-  opened: ReadonlySet<string>;
+  opened: Marked;
   onChange: (targets: Set<PlanTarget>) => void;
   onMissing: (value: boolean) => void;
 }
 
 export function IsletPlanner({ catalog, plan, opened, onChange, onMissing }: Props) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(readExpanded);
+  const expanded = useAnchorSections();
   const [query, setQuery] = useState('');
   const [show, setShow] = useState(false);
   const picker = useRef<HTMLDivElement>(null);
@@ -46,17 +34,6 @@ export function IsletPlanner({ catalog, plan, opened, onChange, onMissing }: Pro
     return () => document.removeEventListener('pointerdown', outside);
   }, [show]);
 
-  const expand = (section: Section) => {
-    const next = new Set(expanded);
-    if (next.has(section)) next.delete(section);
-    else next.add(section);
-    setExpanded(next);
-    try {
-      localStorage.setItem(preferenceKey, JSON.stringify({ schema_version: 1, expanded: [...next] }));
-    } catch (error) {
-      console.warn('Cannot save starsea picker preferences', error);
-    }
-  };
   const toggle = (key: PlanTarget) => {
     const next = new Set(plan.targets);
     if (next.has(key)) next.delete(key);
@@ -146,7 +123,7 @@ export function IsletPlanner({ catalog, plan, opened, onChange, onMissing }: Pro
                 </div>
                 {!query.trim() && <button type="button" className="mp-anchor-more"
                   aria-expanded={full} aria-label={t(full ? 'handbook.plan.collapse' : 'handbook.plan.expand') + label(section)}
-                  onClick={() => expand(section)}>
+                  onClick={() => toggleAnchorSection(section)}>
                   {full ? <ChevronUp size={16} /> : <>…<ChevronDown size={14} /></>}
                 </button>}
               </div>

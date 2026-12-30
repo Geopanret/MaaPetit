@@ -1,48 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, ChevronDown, CircleDashed, Fish, Flower2, Gift, Leaf } from 'lucide-react';
 import clsx from 'clsx';
-import { HandbookItemIcon } from '@/components/handbook/HandbookItemIcon';
-import { getStarseaPinSrc } from '@/components/handbook/starseaMapAssets';
-import { handbookName } from '@/utils/handbook';
-import { getIsletChestCard, getLocalizedIsletChestCard, starItems, type Islet } from '@/utils/handbookStarsea';
-import { getFamilyName } from '@/utils/flowerLabels';
-import { flowerTargets } from '@/utils/handbookFlowers';
-import { anchorCatalog } from './anchorCatalog';
+import { HandbookItemIcon } from '@/components/items/HandbookItemIcon';
+import { getStarseaPinSrc } from './starseaMapAssets';
+import type { Creature } from '@/catalog/handbookCreatures';
+import { handbookName } from '@/catalog/gameNames';
+import { getIsletChestCard, getLocalizedIsletChestCard, starItems, type Islet } from '@/catalog/handbookStarsea';
+import { getFamilyName } from '@/catalog/flowerLabels';
+import { flowerTargets } from '@/catalog/handbookFlowers';
+import { anchorCatalog } from '@/catalog/anchorCatalog';
 import { IsletPlanner } from './IsletPlanner';
-import { compactSpecialties, groups, groupMatches, rankIslets, type Plan, type PlanTarget } from './planner';
-import { islandProgress, tierReferences, tierSeries, type PoolWeight } from './tierReferences';
-import { starItemLabel } from './labels';
+import { compactSpecialties, groups } from '@/catalog/isletTargets';
+import { groupMatches, islandProgress, rankIslets, splitTargets, type Plan, type PlanTarget } from '@/records/isletFilters';
+import { isMarked, type Marked } from '@/records/marks';
+import { EncounterRow } from './EncounterRows';
+import { tierNames, tierReferences, tierSeries } from '@/catalog/isletResources';
+import { starItemLabel } from '@/catalog/starseaLabels';
 
 interface FactsProps {
   islet: Islet;
   locale: string;
-  caught: ReadonlySet<string>;
-  opened: boolean;
+  caught: Marked;
+  opened: boolean | null;
   onCreature?: (id: string) => void;
-}
-
-function Weight({ value }: { value?: PoolWeight | null }) {
-  const { t } = useTranslation();
-  if (!value) return <span>?</span>;
-  return (
-    <span className="tabular-nums" data-mp-tooltip={t('handbook.plan.pool', { id: value.pool })}>
-      {value.value}/{value.total}
-    </span>
-  );
-}
-
-function tierNames(t: TFunction, length?: number) {
-  return length === 1 ? [t('handbook.plan.fixed')] : [
-    ...t('handbook.plan.tiers').split('/').map((label) => label.trim()), t('handbook.plan.fourth'),
-  ];
 }
 
 function AnimalAmounts({ islet, compact = false }: { islet: Islet; compact?: boolean }) {
   const { t } = useTranslation();
   const ref = tierReferences[islet.id];
-  const { categories } = islandProgress(islet, new Set());
+  const { categories } = islandProgress(islet, null);
   return (
     <div className={clsx('flex flex-wrap gap-x-3 gap-y-1 tabular-nums', compact && 'flex-col')}>
       {groups.filter((key) => categories.has(key)).map((key) => (
@@ -106,7 +93,7 @@ function Specialties({ islet, locale, opened }: Pick<FactsProps, 'islet' | 'loca
   const { t } = useTranslation();
   const card = getIsletChestCard(islet.id);
   const items = compactSpecialties(islet).filter((s) => s.kind !== 'flower');
-  const status = t(opened ? 'handbook.chest.opened' : 'handbook.plan.unopened');
+  const status = opened === null ? '—' : t(opened ? 'handbook.chest.opened' : 'handbook.plan.unopened');
   return (
     <div className="flex flex-col min-w-0 gap-1">
       <FlowerAmounts islet={islet} locale={locale} />
@@ -127,7 +114,7 @@ function Specialties({ islet, locale, opened }: Pick<FactsProps, 'islet' | 'loca
           <HandbookItemIcon name={card} size={34} className="!p-0 !bg-transparent !text-inherit" fallbackIcon={<Gift size={15} />} />
           {getLocalizedIsletChestCard(islet.id, locale)}
           <span className="ml-auto" role="img" aria-label={status} data-mp-tooltip={status}>
-            {opened ? <CheckCircle2 size={16} className="text-emerald-400" /> : <CircleDashed size={16} />}
+            {opened === null ? status : opened ? <CheckCircle2 size={16} className="text-emerald-400" /> : <CircleDashed size={16} />}
           </span>
         </div>
       )}
@@ -135,67 +122,45 @@ function Specialties({ islet, locale, opened }: Pick<FactsProps, 'islet' | 'loca
   );
 }
 
-function MissingAnimals({ islet, locale, caught, onCreature }: Omit<FactsProps, 'opened'>) {
+function encounterTiers(islet: Islet) {
+  const tiers = tierReferences[islet.id];
+  return tiers?.some(({ weights }) => weights && Object.keys(weights).length) ? tiers : undefined;
+}
+
+interface AnimalRowsProps extends Omit<FactsProps, 'opened'> {
+  animals: Creature[];
+  targets: ReadonlySet<PlanTarget>;
+}
+
+function AnimalRows({ islet, locale, caught, onCreature, animals, targets }: AnimalRowsProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
-  const [tier, setTier] = useState(0);
-  const ref = tierReferences[islet.id];
+  const tiers = encounterTiers(islet);
   const { missing } = islandProgress(islet, caught);
-  const hasWeights = ref?.some((entry) => entry.weights && Object.keys(entry.weights).length > 0);
-  const tiers = tierNames(t, ref?.length);
+  const { pinned, other, count } = splitTargets(animals, missing, targets);
+  const renderAnimal = (animal: Creature) => (
+    <EncounterRow key={animal.id} animal={animal} tiers={tiers} locale={locale} onCreature={onCreature} />
+  );
   return (
-    <div className="min-w-0 text-sm leading-snug space-y-1">
-      {missing.length > 0 && (
-        <button type="button" className="flex max-w-full items-center gap-1 py-1 font-medium hover:underline"
-          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <ChevronDown size={14} className={expanded ? 'rotate-180' : ''} />
-          <span className="shrink-0 max-w-[75%]">{t('handbook.plan.missingList')}</span>
-          <span className="flex flex-wrap gap-1 min-w-0 max-h-[34px] overflow-hidden" aria-hidden="true">
-            {missing.slice(0, 5).map((animal) => <HandbookItemIcon key={animal.id} name={animal.names['zh-CN']}
-              size={34} className="!p-0 shrink-0 !bg-transparent !text-inherit" fallbackIcon={<Fish size={14} />} />)}
-          </span>
-        </button>
-      )}
-      {expanded && missing.length > 0 && (
-        <div className="space-y-1">
-          {hasWeights && ref && (
-            <>
-              <p className="opacity-85">{t('handbook.plan.poolHint')}</p>
-              <div className="flex gap-1 flex-wrap">
-                {ref.map((_, i) => (
-                  <button key={i} type="button" aria-pressed={tier === i} onClick={() => setTier(i)}
-                    className={clsx('rounded-md px-2 py-1 border', tier === i ? 'font-bold border-current' : 'border-transparent')}>
-                    {tiers[i]}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          {missing.map(({ id, names }) => {
-            const pair = ref?.[tier]?.weights?.[id];
-            const label = handbookName(names, locale);
-            return (
-              <div key={id} className="flex flex-wrap gap-x-2 items-center border-t border-current/10 py-1">
-                <button type="button" className="flex items-center gap-1 hover:underline" disabled={!onCreature}
-                  onClick={() => onCreature?.(id)}>
-                  <HandbookItemIcon name={names['zh-CN']} size={26} className="!bg-transparent !text-inherit" />
-                  {label}
-                </button>
-                {hasWeights && (
-                  <details className="ml-auto text-caption">
-                    <summary className="cursor-pointer">
-                      {t('handbook.plan.day')} <Weight value={pair?.day} /> · {t('handbook.plan.night')} <Weight value={pair?.night} />
-                    </summary>
-                    {(['day', 'night'] as const).map((time) => (
-                      <p key={time}>{t(`handbook.plan.${time}`)} {t('handbook.plan.pool', { id: pair?.[time]?.pool ?? '?' })}</p>
-                    ))}
-                  </details>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+    <div className="min-w-0 text-sm leading-snug">
+      {pinned.map(renderAnimal)}
+      <div className="flex justify-between items-center gap-1">
+        {other.length > 0 && (
+          <button type="button" className="flex min-w-0 items-center gap-1 py-1 font-medium hover:underline"
+            aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <ChevronDown size={14} className={expanded ? 'rotate-180' : ''} />
+            <span className="shrink-0 max-w-[75%]">{t('handbook.plan.missingList')}</span>
+            <span className="flex flex-wrap gap-1 min-w-0 max-h-[34px] overflow-hidden" aria-hidden="true">
+              {other.slice(0, 5).map((animal) => <HandbookItemIcon key={animal.id} name={animal.names['zh-CN']}
+                size={34} className="!p-0 shrink-0 !bg-transparent !text-inherit" fallbackIcon={<Fish size={14} />} />)}
+            </span>
+          </button>
+        )}
+        <span className="ml-auto shrink-0 text-[var(--mp-starsea-active-accent)]">
+          {!caught ? '—' : typeof count === 'number' ? t('handbook.plan.missingShort', { count }) : t('handbook.plan.missingSplit', { parts: count })}
+        </span>
+      </div>
+      {expanded && other.map(renderAnimal)}
     </div>
   );
 }
@@ -205,7 +170,7 @@ interface RailProps extends Pick<FactsProps, 'locale' | 'onCreature'> {
   query: string;
   unopenedOnly: boolean;
   selected: string | null;
-  opened: ReadonlySet<string>;
+  opened: Marked;
   onChange: (targets: Set<PlanTarget>) => void;
   onMissing: (value: boolean) => void;
   onSelect: (item: Islet) => void;
@@ -235,19 +200,21 @@ export function IsletRail({ query, unopenedOnly, locale, selected, plan, opened,
       <div ref={list} className="min-h-0 grow overflow-y-auto overscroll-contain pr-1">
         {!rows.length && <p className="text-sm py-3">{t('handbook.noResults')}</p>}
         {groupMatches(rows).map(({ hits, rows: members }) => (
-          <section key={JSON.stringify(hits)}>
+          <section className="mp-anchor-group" key={JSON.stringify(hits)}>
             {hits.length > 0 && (
-              <h3 className="flex items-center flex-wrap gap-1 text-sm font-semibold text-[var(--mp-starsea-active-accent)]">
-                {t('handbook.plan.matched', { count: hits.length })}
-                {hits.map((key) => {
-                  const entry = catalog.find((item) => item.key === key);
-                  return entry ? <HandbookItemIcon key={key} name={entry.icon} label={entry.name} size={46}
-                    className="!bg-transparent !text-inherit" fallbackIcon={<Gift size={24} />} />
-                    : <span key={key}>{t(`handbook.plan.${key}`)}</span>;
-                })}
+              <h3 className="mp-anchor-heading">
+                <span className="mp-anchor-hits">
+                  {hits.map((key) => {
+                    const entry = catalog.find((item) => item.key === key);
+                    return entry ? <HandbookItemIcon key={key} name={entry.icon} label={entry.name} size={46}
+                      className="!bg-transparent !text-inherit" fallbackIcon={<Gift size={24} />} />
+                      : <span key={key}>{t(`handbook.plan.${key}`)}</span>;
+                  })}
+                </span>
+                <span>{t('handbook.plan.matched', { count: hits.length })}</span>
               </h3>
             )}
-            {members.map(({ islet, missing }) => (
+            {members.map(({ islet, animals }) => (
               <article key={islet.id} className="mp-anchor-islet" data-active={selected === islet.id}>
                 <div className="mp-anchor-columns">
                   <div className="min-w-0">
@@ -259,14 +226,10 @@ export function IsletRail({ query, unopenedOnly, locale, selected, plan, opened,
                     </button>
                     <AnimalAmounts islet={islet} compact />
                   </div>
-                  <Specialties islet={islet} locale={locale} opened={opened.has(islet.id)} />
+                  <Specialties islet={islet} locale={locale} opened={isMarked(opened, islet.id)} />
                 </div>
-                <div className="flex justify-between gap-1">
-                  <MissingAnimals islet={islet} locale={locale} caught={plan.caught} onCreature={onCreature} />
-                  <span className="shrink-0 self-start mt-2 text-[var(--mp-starsea-active-accent)]">
-                    {t('handbook.plan.missingShort', { count: missing })}
-                  </span>
-                </div>
+                <AnimalRows islet={islet} locale={locale} caught={plan.caught} onCreature={onCreature}
+                  animals={animals} targets={plan.targets} />
               </article>
             ))}
           </section>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { compactSpecialties, groupMatches, rankIslets, type PlanTarget } from '@/features/starsea/planner';
-import { anchorCatalog, suggestions } from '@/features/starsea/anchorCatalog';
-import { isletById } from '@/utils/handbookStarsea';
+import { compactSpecialties } from '@/catalog/isletTargets';
+import { groupMatches, rankIslets, suggestions, type PlanTarget } from '@/records/isletFilters';
+import { anchorCatalog } from '@/catalog/anchorCatalog';
+import { isletById } from '@/catalog/handbookStarsea';
 
 function rank(targets: PlanTarget[], missingOnly = true) {
   const plan = { targets: new Set(targets), caught: new Set(['41001']), missingOnly };
@@ -9,6 +10,14 @@ function rank(targets: PlanTarget[], missingOnly = true) {
 }
 
 describe('星锚搜索', () => {
+  it('账号记录未读取时仍可浏览，不能把候选当作未收集', () => {
+    const plan = { targets: new Set<PlanTarget>(['id:41001']), caught: null, missingOnly: true };
+    const rows = rankIslets(plan, null, '', true);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(({ missing }) => missing === null)).toBe(true);
+    expect(suggestions(anchorCatalog('zh-CN'), plan, null, 'ssjl', String).map(({ key }) => key)).toEqual(['id:41001']);
+  });
+
   it('搜索花色和作物变体只返回家族与基础作物，未收集开关只排除生物和卡', () => {
     const catalog = anchorCatalog('zh-CN');
     const plan = { targets: new Set<PlanTarget>(), caught: new Set(['41001']), missingOnly: true };
